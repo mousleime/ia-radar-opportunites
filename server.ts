@@ -112,6 +112,115 @@ async function startServer() {
     });
   });
 
+  app.post('/api/opportunities/search', async (req, res) => {
+    const ai = getGeminiClient();
+
+    if (!ai) {
+      return res.status(503).json({
+        error: "Gemini n'est pas configuré. Vérifiez GEMINI_API_KEY."
+      });
+    }
+
+    const query =
+      typeof req.body?.query === 'string'
+        ? req.body.query.trim()
+        : '';
+
+    if (query.length < 3 || query.length > 500) {
+      return res.status(400).json({
+        error: 'La recherche doit contenir entre 3 et 500 caractères.'
+      });
+    }
+
+    try {
+      const prompt = `
+Tu es le moteur de recherche d'IA DU RADAR DES OPPORTUNITÉS.
+
+Effectue une recherche Google réelle sur le sujet suivant :
+${query}
+
+CONTEXTE :
+- Priorité au Bénin et à l'Afrique francophone.
+- Recherche des opportunités concrètes et accessibles.
+- Examine les offres, plateformes, programmes et activités commerciales.
+- Privilégie les informations récentes et les sources officielles.
+
+CONSIGNES :
+1. Distingue les opportunités réelles des simples idées.
+2. Ne fabrique aucune entreprise, offre, date ou adresse web.
+3. Explique les conditions d'accès depuis le Bénin.
+4. Signale les frais, risques et conditions de retrait lorsqu'ils sont documentés.
+5. Si une information est inconnue, indique-le clairement.
+6. Ne promets aucun revenu ni rendement.
+7. Cite les sources utilisées dans ta réponse.
+`;
+
+      const response = await ai.models.generateContent({
+        model: PRIMARY_GEMINI_MODEL,
+        contents: prompt,
+        config: {
+          tools: [{ googleSearch: {} }]
+        }
+      });
+
+      const candidate = response.candidates?.[0] as any;
+      const metadata = candidate?.groundingMetadata;
+      const chunks = metadata?.groundingChunks ?? [];
+
+      const sources = chunks
+        .filter((chunk: any) =>
+          typeof chunk.web?.uri === 'string' &&
+          /^https?:\/\//i.test(chunk.web.uri)
+        )
+        .map((chunk: any) => ({
+          title: String(chunk.web.title || 'Source web'),
+          url: chunk.web.uri
+        }));
+
+      const uniqueSources = Array.from(
+        new Map(
+          sources.map((source: any) => [source.url, source])
+        ).values()
+      );
+
+      const resultText = response.text || '';
+
+      if (!resultText.trim()) {
+        return res.status(502).json({
+          error: 'Google Search et Gemini ont renvoyé une réponse vide.'
+        });
+      }
+
+      return res.json({
+        success: true,
+        isLiveSearch: true,
+        query,
+        model: PRIMARY_GEMINI_MODEL,
+        searchedAt: new Date().toISOString(),
+        beninTime: getBeninTimestamp(),
+        result: resultText,
+        sources: uniqueSources,
+        searchQueries: metadata?.webSearchQueries ?? [],
+        searchEntryPoint:
+          metadata?.searchEntryPoint?.renderedContent ?? null,
+        warning: uniqueSources.length === 0
+          ? "Aucune référence web exploitable n'a été retournée. Les résultats ne doivent pas être considérés comme vérifiés."
+          : null
+      });
+
+    } catch (err) {
+      const message = err instanceof Error
+        ? err.message
+        : 'Erreur inconnue pendant la recherche Google.';
+
+      console.error('Google Search /api/opportunities/search error:', message);
+
+      return res.status(502).json({
+        error: `La recherche Google n'a pas abouti : ${message}`
+      });
+    }
+  });
+
   app.post('/api/ai/analyze', async (req, res) => {
     const ai = getGeminiClient();
     if (!ai) {
