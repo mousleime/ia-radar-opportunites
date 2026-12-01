@@ -1,0 +1,6 @@
+{
+  "name": "IA DU RADAR DES OPPORTUNITÉS",
+  "description": "Assistant intelligent de détection, d'analyse et de planification d'opportunités de revenus en ligne accessibles depuis le Bénin et l'Afrique francophone.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
